@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>E-Waste Resurrector Dashboard</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 12px;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #14171c;
+            color: #e8edf2;
+        }
+        .wrap { max-width: 720px; margin: 0 auto; }
+        h1 { font-size: 22px; margin: 6px 0 2px 0; color: #6ee7a8; }
+        .sub { font-size: 12px; color: #9aa7b4; margin-bottom: 12px; }
+        .panel {
+            background: #1f242c;
+            border: 1px solid #303844;
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+        .panel h2 { font-size: 15px; margin: 0 0 8px 0; color: #9fd4ff; }
+        table { width: 100%; border-collapse: collapse; }
+        td { padding: 4px 2px; font-size: 13px; vertical-align: middle; }
+        td.label { width: 120px; color: #9aa7b4; }
+        td.val { text-align: right; white-space: nowrap; color: #e8edf2; }
+        .bar { width: 100%; height: 12px; background: #2d3540; border: 1px solid #3c4654; }
+        .barfill { height: 12px; background: #34d399; width: 0; }
+        .barfill.warn { background: #fbbf24; }
+        .barfill.hot { background: #f87171; }
+        .history { margin-top: 6px; font-size: 0; white-space: nowrap; overflow: hidden; }
+        .hcol { display: inline-block; width: 2%; vertical-align: bottom; background: #34d399; }
+        .mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+        .urls { font-size: 12px; line-height: 1.6; color: #c7d2de; word-wrap: break-word; }
+        .footer { font-size: 11px; color: #7f8b98; text-align: center; margin-top: 12px; }
+        .ok { color: #34d399; }
+        .small { font-size: 12px; color: #9aa7b4; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <h1>E-Waste Resurrector</h1>
+    <div class="sub">Turn an old phone, tablet, or PC into a live dashboard. Read-only local monitor.</div>
+
+    <div class="panel">
+        <h2>Host</h2>
+        <table>
+            <tr><td class="label">Hostname</td><td class="val" id="hostname">--</td></tr>
+            <tr><td class="label">System</td><td class="val" id="system">--</td></tr>
+            <tr><td class="label">CPU</td><td class="val" id="cpumodel">--</td></tr>
+            <tr><td class="label">Uptime</td><td class="val" id="uptime">--</td></tr>
+        </table>
+    </div>
+
+    <div class="panel">
+        <h2>Live Usage</h2>
+        <table>
+            <tr>
+                <td class="label">CPU load</td>
+                <td><div class="bar"><div class="barfill" id="cpubar"></div></div></td>
+                <td class="val" id="cpuval">--</td>
+            </tr>
+            <tr>
+                <td class="label">Memory</td>
+                <td><div class="bar"><div class="barfill" id="membar"></div></div></td>
+                <td class="val" id="memval">--</td>
+            </tr>
+            <tr id="diskrow" style="display:none">
+                <td class="label" id="disklabel">Disk</td>
+                <td><div class="bar"><div class="barfill" id="diskbar"></div></div></td>
+                <td class="val" id="diskval">--</td>
+            </tr>
+        </table>
+        <div class="history" id="history"></div>
+        <div class="small" id="updated">Waiting for first sample...</div>
+    </div>
+
+    <div class="panel">
+        <h2>Open On Old Device</h2>
+        <div class="urls" id="urls">--</div>
+        <div class="small">Connect the old device to the same Wi-Fi and open one of the addresses above in its browser.</div>
+    </div>
+
+    <div class="footer">Data stays on your local network. No cloud, no accounts, no external scripts.</div>
+</div>
+
+<script>
+(function () {
+    var refreshMs = 3000;
+    var timer = null;
+
+    function pad2(n) {
+        return n < 10 ? '0' + n : '' + n;
+    }
+
+    function formatUptime(seconds) {
+        var days = Math.floor(seconds / 86400);
+        var hours = Math.floor((seconds % 86400) / 3600);
+        var mins = Math.floor((seconds % 3600) / 60);
+        var secs = seconds % 60;
+        var text = pad2(hours) + ':' + pad2(mins) + ':' + pad2(secs);
+        if (days > 0) text = days + 'd ' + text;
+        return text;
+    }
+
+    function formatTime(ms) {
+        var d = new Date(ms);
+        return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    }
+
+    function setBar(id, pct) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var value = Math.max(0, Math.min(100, pct));
+        el.style.width = value + '%';
+        el.className = 'barfill' + (value >= 90 ? ' hot' : (value >= 70 ? ' warn' : ''));
+    }
+
+    function getJson(url, callback) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url + (url.indexOf('?') === -1 ? '?' : '&') + '_=' + new Date().getTime(), true);
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState === 4) {
+                if (xhr.status === 200) {
+                    try {
+                        callback(JSON.parse(xhr.responseText));
+                    } catch (e) {
+                        document.getElementById('updated').innerText = 'Invalid server response';
+                    }
+                } else {
+                    document.getElementById('updated').innerText = 'Connection lost (status ' + xhr.status + ')';
+                }
+            }
+        };
+        xhr.send();
+    }
+
+    function renderStats(data) {
+        document.getElementById('hostname').innerText = data.hostname || '--';
+        document.getElementById('system').innerText = (data.platform || '') + ' ' + (data.arch || '') + ' (Node ' + (data.node || '') + ')';
+        document.getElementById('cpumodel').innerText = (data.cpu && data.cpu.model ? data.cpu.model : '--') + ' x' + (data.cpu ? data.cpu.cores : '?');
+        document.getElementById('uptime').innerText = formatUptime(data.uptimeSeconds || 0);
+
+        var cpuPct = data.cpu && typeof data.cpu.usagePct === 'number' ? data.cpu.usagePct : 0;
+        var memPct = data.memory && typeof data.memory.usedPct === 'number' ? data.memory.usedPct : 0;
+        setBar('cpubar', cpuPct);
+        setBar('membar', memPct);
+        document.getElementById('cpuval').innerText = cpuPct + '%';
+        document.getElementById('memval').innerText = memPct + '% (' + (data.memory ? data.memory.usedGb : '?') + ' / ' + (data.memory ? data.memory.totalGb : '?') + ' GB)';
+
+        var diskRow = document.getElementById('diskrow');
+        if (data.disks && data.disks.length > 0) {
+            var d = data.disks[0];
+            diskRow.style.display = '';
+            document.getElementById('disklabel').innerText = 'Disk (' + d.mount + ')';
+            setBar('diskbar', d.usedPct);
+            document.getElementById('diskval').innerText = d.usedPct + '% (' + d.freeGb + ' GB free)';
+        } else {
+            diskRow.style.display = 'none';
+        }
+
+        var urls = data.urls || [];
+        if (urls.length > 0) {
+            var html = '';
+            for (var i = 0; i < urls.length; i++) {
+                html += urls[i] + '<br>';
+            }
+            document.getElementById('urls').innerHTML = html;
+        } else {
+            document.getElementById('urls').innerText = 'No LAN address detected — use http://localhost:' + (window.location.port || '80');
+        }
+
+        document.getElementById('updated').innerText = 'Updated ' + formatTime(data.timestamp || new Date().getTime()) + ' | auto-refresh ' + (refreshMs / 1000) + 's';
+    }
+
+    function renderHistory(history) {
+        var samples = history && history.samples ? history.samples : [];
+        var html = '';
+        if (samples.length === 0) {
+            document.getElementById('history').innerHTML = '';
+            return;
+        }
+        var max = 60;
+        var start = samples.length > max ? samples.length - max : 0;
+        var count = samples.length - start;
+        for (var i = start; i < samples.length; i++) {
+            var pct = Math.max(2, Math.min(100, samples[i].cpuPct || 0));
+            var height = Math.round((pct / 100) * 42) + 2;
+            html += '<div class="hcol" style="height:' + height + 'px" title="CPU ' + samples[i].cpuPct + '%"></div>';
+        }
+        document.getElementById('history').innerHTML = html;
+        // Keep columns evenly spaced based on sample count.
+        var cols = document.getElementById('history').getElementsByTagName('div');
+        var width = Math.round(100 / Math.max(count, 30));
+        for (var j = 0; j < cols.length; j++) {
+            cols[j].style.width = width + '%';
+        }
+    }
+
+    function poll() {
+        getJson('/api/stats', function (stats) {
+            renderStats(stats);
+            getJson('/api/history', function (hist) {
+                renderHistory(hist);
+            });
+        });
+    }
+
+    poll();
+    timer = setInterval(poll, refreshMs);
+})();
+</script>
+</body>
+</html>

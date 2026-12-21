@@ -1,0 +1,15 @@
+{
+  "name": "ewaste-resurrector",
+  "version": "2.0.0",
+  "description": "Zero-dependency local dashboard that turns old phones/tablets into useful system monitors",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test.js"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "dependencies": {},
+  "license": "MIT"
+}
